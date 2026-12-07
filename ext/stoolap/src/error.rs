@@ -16,7 +16,7 @@ use magnus::{
     exception::ExceptionClass,
     prelude::*,
     value::{Lazy, ReprValue},
-    Error, RClass, RModule, Ruby,
+    Error, RClass, RModule, RObject, Ruby,
 };
 
 /// Lazily-resolved `Stoolap::Error` class. The class itself is created in
@@ -34,10 +34,31 @@ static ERROR_CLASS: Lazy<ExceptionClass> = Lazy::new(|ruby| {
     ExceptionClass::from_value(class.as_value()).expect("Stoolap::Error must be an exception class")
 });
 
-/// Build a Magnus `Error` from a Stoolap engine error.
+/// Build a Magnus `Error` from a Stoolap engine error. The exception
+/// carries the engine's error kind as a Symbol (`@kind`, such as
+/// `:write_conflict`) and whether running it again may succeed
+/// (`@retryable`), read by `Stoolap::Error#kind` and `#retryable?`.
 pub fn to_magnus(err: stoolap::Error) -> Error {
     let ruby = Ruby::get().expect("must hold the Ruby VM lock");
-    Error::new(ruby.get_inner(&ERROR_CLASS), err.to_string())
+    let exc = match ruby
+        .get_inner(&ERROR_CLASS)
+        .new_instance((err.to_string(),))
+    {
+        Ok(exc) => exc,
+        Err(e) => return e,
+    };
+    // An exception is always a T_OBJECT; should that ever not hold, raise
+    // it without a kind rather than panic inside the extension.
+    let Some(obj) = RObject::from_value(exc.as_value()) else {
+        return Error::from(exc);
+    };
+    if let Err(e) = obj
+        .ivar_set("@kind", ruby.to_symbol(err.kind()))
+        .and_then(|()| obj.ivar_set("@retryable", err.is_retryable()))
+    {
+        return e;
+    }
+    Error::from(exc)
 }
 
 /// Build a Magnus `Error` from a free-form message.

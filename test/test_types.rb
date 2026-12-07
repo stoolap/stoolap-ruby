@@ -141,6 +141,30 @@ class TestTypes < Minitest::Test
     assert_equal 0, @db.query("SELECT * FROM types").length
   end
 
+  def test_time_full_range_roundtrip
+    @db.exec("CREATE TABLE types (id INTEGER PRIMARY KEY, ts TIMESTAMP)")
+    times = [
+      Time.utc(0, 1, 1),
+      Time.utc(1500, 6, 15, 12, 0, 0) + Rational(123_456, 1_000_000),
+      Time.utc(1680, 1, 1) + Rational(1, 1_000_000_000),
+      Time.utc(2253, 12, 31, 23, 59, 59) + Rational(999_999_999, 1_000_000_000),
+      Time.utc(9999, 12, 31, 23, 59, 59) + Rational(999_999, 1_000_000)
+    ]
+    times.each_with_index { |t, i| @db.execute("INSERT INTO types VALUES ($1, $2)", [i, t]) }
+    got = @db.query("SELECT ts FROM types ORDER BY id").map { |r| r["ts"] }
+    assert_equal times, got
+    assert(got.all?(&:utc?))
+    literal = @db.query_one("SELECT CAST('9999-12-31 23:59:59.999999' AS TIMESTAMP) AS ts")["ts"]
+    assert_equal times.last, literal
+  end
+
+  def test_sub_microsecond_time_outside_1680_to_2254_is_an_error
+    @db.exec("CREATE TABLE types (id INTEGER PRIMARY KEY, ts TIMESTAMP)")
+    t = Time.utc(1500, 6, 15, 12, 0, 0) + Rational(1, 1_000_000_000)
+    err = assert_raises(Stoolap::Error) { @db.execute("INSERT INTO types VALUES ($1, $2)", [1, t]) }
+    assert_match(/digits below a microsecond/, err.message)
+  end
+
   def test_time_local_converted_to_utc
     @db.exec("CREATE TABLE types (id INTEGER PRIMARY KEY, ts TIMESTAMP)")
     t_local = Time.new(2025, 6, 15, 12, 0, 0, "+03:00")
