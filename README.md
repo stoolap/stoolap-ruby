@@ -355,7 +355,7 @@ File-backed databases persist data via Write-Ahead Logging and immutable columna
 
 ```ruby
 Stoolap::Database.open("./mydata") do |db|
-  db.exec("CREATE TABLE kv (name TEXT PRIMARY KEY, value TEXT)")
+  db.exec("CREATE TABLE kv (name TEXT UNIQUE, value TEXT)")
   db.execute("INSERT INTO kv VALUES ($1, $2)", ["hello", "world"])
 end
 
@@ -372,13 +372,13 @@ Append options to the path as query parameters:
 
 ```ruby
 # Maximum durability (fsync on every WAL write)
-Stoolap::Database.open("./mydata?sync=full")
+Stoolap::Database.open("./ledger?sync=full")
 
 # High throughput (no fsync, larger buffers)
-Stoolap::Database.open("./mydata?sync=none&wal_buffer_size=131072")
+Stoolap::Database.open("./events?sync=none&wal_buffer_size=131072")
 
 # Custom checkpoint interval with compression
-Stoolap::Database.open("./mydata?checkpoint_interval=60&compression=on")
+Stoolap::Database.open("./archive?checkpoint_interval=60&compression=on")
 ```
 
 | Parameter | Default | Description |

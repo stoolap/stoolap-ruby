@@ -47,7 +47,11 @@ pub fn to_magnus(err: stoolap::Error) -> Error {
         Ok(exc) => exc,
         Err(e) => return e,
     };
-    let obj = RObject::from_value(exc.as_value()).expect("an exception is a T_OBJECT");
+    // An exception is always a T_OBJECT; should that ever not hold, raise
+    // it without a kind rather than panic inside the extension.
+    let Some(obj) = RObject::from_value(exc.as_value()) else {
+        return Error::from(exc);
+    };
     if let Err(e) = obj
         .ivar_set("@kind", ruby.to_symbol(err.kind()))
         .and_then(|()| obj.ivar_set("@retryable", err.is_retryable()))
