@@ -112,6 +112,28 @@ class TestTransactions < Minitest::Test
     assert_raises(Stoolap::Error) { tx.rollback }
   end
 
+  def test_block_helper_keeps_the_error_of_a_refused_commit
+    err = assert_raises(Stoolap::Error) do
+      @db.transaction do |tx|
+        tx.execute("INSERT INTO accounts VALUES ($1, $2)", [3, 10])
+        @db.execute("INSERT INTO accounts VALUES ($1, $2)", [3, 20])
+      end
+    end
+    assert_equal :primary_key_constraint, err.kind
+    assert_equal 20, @db.query_one("SELECT balance FROM accounts WHERE id = 3")["balance"]
+  end
+
+  def test_with_rollback_helper_keeps_the_error_of_a_refused_commit
+    tx = @db.begin_transaction
+    err = assert_raises(Stoolap::Error) do
+      tx.with_rollback do |t|
+        t.execute("INSERT INTO accounts VALUES ($1, $2)", [3, 10])
+        @db.execute("INSERT INTO accounts VALUES ($1, $2)", [3, 20])
+      end
+    end
+    assert_equal :primary_key_constraint, err.kind
+  end
+
   def test_with_rollback_helper_commits
     tx = @db.begin_transaction
     tx.with_rollback do |t|

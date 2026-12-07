@@ -29,6 +29,19 @@ end
 #     db.exec("CREATE TABLE t (id INTEGER)")
 #   end
 module Stoolap
+  class Error
+    # The engine's error kind as a Symbol, such as :write_conflict,
+    # :not_null_constraint or :parse; nil for errors the driver raises
+    # itself.
+    attr_reader :kind
+
+    # True when running the statement or transaction again may succeed,
+    # as after a write conflict.
+    def retryable?
+      @retryable == true
+    end
+  end
+
   class Database
     # Open a database. If a block is given, the database is closed
     # automatically when the block returns (even on exception).
@@ -56,16 +69,18 @@ module Stoolap
       tx = begin_transaction
       return tx unless block_given?
 
-      committed = false
+      committing = false
       begin
         result = yield tx
+        committing = true
         tx.commit
-        committed = true
         result
       ensure
         # Roll back on ANY exception (including Interrupt, SystemExit,
         # and direct Exception subclasses), not just StandardError.
-        tx.rollback unless committed
+        # A commit that fails has ended the transaction itself; rolling
+        # back again would replace its error.
+        tx.rollback unless committing
       end
     end
   end
@@ -73,13 +88,13 @@ module Stoolap
   class Transaction
     # Yield this transaction; commit on success, rollback on exception.
     def with_rollback
-      committed = false
+      committing = false
       begin
         yield self
+        committing = true
         commit
-        committed = true
       ensure
-        rollback unless committed
+        rollback unless committing
       end
     end
   end
